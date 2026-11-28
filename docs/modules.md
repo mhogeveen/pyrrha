@@ -28,7 +28,11 @@ bar, backdrop, notification popups, osd, every panel, and the lock screen.
   reads the local time through libc `localtime_r` (`time()`, `stamp()` for
   file names); use it instead of running `date`.
 - `lock.rs`: the lock screen (amane's session lock + PAM): clock, date, user,
-  password box; the wallpaper blurred and darkened behind it.
+  password box; the wallpaper blurred and darkened behind it; aoide's bars
+  along the bottom while it plays (`bars`, `bar`).
+- `visualizer.rs`: the `Visualizer` service: the aoide music player's bars
+  for the lock screen, read from `aoide viz` while the lock view draws
+  (`watched()`); `segment_color` for a bar's blocks. Tests: `visualizer::`.
 - `wallpaper.rs`: the `Wallpaper` service and the background-layer window per
   monitor (see 5.6).
 - `wallpaper_copies.rs`: the `Copies` service: ready-sized copies of the

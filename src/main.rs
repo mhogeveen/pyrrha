@@ -46,6 +46,7 @@ mod theme;
 mod timer;
 mod usage;
 mod user_unit;
+mod visualizer;
 mod vpn;
 mod wallpaper;
 mod wallpaper_copies;

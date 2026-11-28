@@ -31,10 +31,11 @@ const STRATA_THEME: &str = "strata-theme.toml";
 const AOIDE_THEME: &str = "aoide-theme.toml";
 
 /*
- * cendre's ok green, the low end of aoide's bars; not in Theme, since the
- * shell itself shows no status colors
+ * cendre's ok green, the low end of aoide's bars, in its own window and on
+ * the lock screen (visualizer.rs); not in Theme, since the shell itself shows
+ * no status colors
  */
-const OK: Color = Color::rgb(0x43, 0xb1, 0x6a);
+pub const OK: Color = Color::rgb(0x43, 0xb1, 0x6a);
 
 pub struct Theme {
     // the one picked in the system panel, used for every accent in the shell

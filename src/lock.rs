@@ -3,6 +3,9 @@
  * the date, who's logged in and a password box; the password is checked through
  * PAM's login service, the same as logging in on a tty
  *
+ * while the aoide music player plays, its bars move along the bottom edge,
+ * behind the rest (visualizer.rs)
+ *
  * lock from the session panel, `amane ipc call lock`, `loginctl lock-session` or
  * by suspending (see session.rs)
  *
@@ -14,8 +17,8 @@ use std::env;
 use std::path::PathBuf;
 
 use amane::{
-    Align::{Center, Start},
-    Column, Image, LayerWindow, Lock, Monitor, Padding, Rectangle, Service,
+    Align::{Center, End, Start},
+    Column, Image, LayerWindow, Lock, Monitor, Padding, Rectangle, Row, Service,
     Size::Parent,
     Stack, Text, TextInput, Weight, Widget, children,
 };
@@ -23,6 +26,7 @@ use amane::{
 use crate::clock::Clock;
 use crate::eye_breaks;
 use crate::theme::{Theme, theme};
+use crate::visualizer::{self, Visualizer};
 use crate::wallpaper::Wallpaper;
 use crate::wallpaper_copies::{self, Prepared};
 
@@ -49,7 +53,17 @@ const BOX_SIDES: f32 = 12.0;
 // between the lines of the column
 const GAP: f32 = 12.0;
 
-pub fn view(_monitor: &Monitor) -> LayerWindow {
+// aoide's bars along the bottom edge: how high a full bar is, and between two bars
+const BARS_HEIGHT: f32 = 240.0;
+const BARS_GAP: f32 = 6.0;
+
+// the line a bar's highest point of a moment ago stays at, and falls from
+const CAP_HEIGHT: f32 = 2.0;
+
+// thinner than this isn't drawn: a sliver of a block only flickers
+const THINNEST: f32 = 0.5;
+
+pub fn view(monitor: &Monitor) -> LayerWindow {
     /*
      * away from the screen while locked: the next eye break comes 20 minutes
      * after unlocking; only touches the cycle, safe in a view
@@ -122,6 +136,10 @@ pub fn view(_monitor: &Monitor) -> LayerWindow {
 
     let mut layers = background(&t);
 
+    if let Some(bars) = bars(&t, monitor) {
+        layers.push(Box::new(bars));
+    }
+
     layers.push(Box::new(
         Rectangle::new()
             .width(Parent)
@@ -170,6 +188,93 @@ fn background(t: &Theme) -> Vec<Box<dyn Widget>> {
         .opacity(DARKEN);
 
     vec![Box::new(plain), Box::new(blurred), Box::new(dark)]
+}
+
+/*
+ * aoide's bars across the bottom of the monitor, or nothing while no music
+ * plays, so a silent lock screen is drawn as before. saying it's watched is
+ * what keeps the bars coming, see visualizer.rs
+ */
+fn bars(t: &Theme, monitor: &Monitor) -> Option<Rectangle> {
+    visualizer::watched();
+
+    let visualizer = Visualizer::read();
+
+    let count = visualizer.levels().len();
+
+    if count == 0 {
+        return None;
+    }
+
+    // every bar the same width, the gaps between them taken off first
+    let between = BARS_GAP * (count - 1) as f32;
+    let width = ((monitor.width as f32 - between) / count as f32).max(1.0);
+
+    let bars = visualizer
+        .levels()
+        .iter()
+        .zip(visualizer.peaks())
+        .map(|(&level, &peak)| Box::new(bar(t, width, level, peak)) as Box<dyn Widget>)
+        .collect();
+
+    Some(
+        Rectangle::new()
+            .width(Parent)
+            .height(Parent)
+            .align_child(Center, End)
+            .child(Row::new(bars).gap(BARS_GAP).align(End)),
+    )
+}
+
+/*
+ * one bar, standing on the bottom edge: solid blocks from green up to the
+ * error color, the highest one cut off at the level, and the cap above them.
+ * only rectangles, and see-through colors instead of opacity: gradients and
+ * groups go through vello (docs/amane.md)
+ */
+fn bar(t: &Theme, width: f32, level: f32, peak: f32) -> Column {
+    let block = BARS_HEIGHT / visualizer::SEGMENTS as f32;
+
+    let filled = level.clamp(0.0, 1.0) * BARS_HEIGHT;
+    let cap = peak.clamp(0.0, 1.0) * BARS_HEIGHT;
+
+    // a column goes down, so the highest part comes first
+    let mut parts: Vec<Box<dyn Widget>> = Vec::new();
+
+    if cap - filled > CAP_HEIGHT {
+        parts.push(Box::new(
+            Rectangle::new().width(width).height(CAP_HEIGHT).fill(t.fg),
+        ));
+
+        // the room between the cap and the bar
+        parts.push(Box::new(
+            Rectangle::new()
+                .width(width)
+                .height(cap - filled - CAP_HEIGHT),
+        ));
+    }
+
+    for segment in (0..visualizer::SEGMENTS).rev() {
+        let height = (filled - segment as f32 * block).min(block);
+
+        if height < THINNEST {
+            continue;
+        }
+
+        parts.push(Box::new(
+            Rectangle::new()
+                .width(width)
+                .height(height)
+                .fill(visualizer::segment_color(t, segment)),
+        ));
+    }
+
+    // a bar with nothing to show still takes its place in the row
+    if parts.is_empty() {
+        parts.push(Box::new(Rectangle::new().width(width).height(0.0)));
+    }
+
+    Column::new(parts)
 }
 
 // the lock screen's picture; warm_up must ask for exactly this, or amane decodes it again

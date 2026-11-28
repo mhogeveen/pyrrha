@@ -160,6 +160,18 @@ default is 0) also pauses hypridle's timers while a fullscreen window is
 visible on its monitor; one on a hidden workspace doesn't count (no dot
 either way).
 
+While aoide plays, the lock screen shows its bars along the bottom (item 58,
+`src/visualizer.rs`). The lock view says `visualizer::watched()` on every
+draw; the service's thread sleeps on that until the first draw, then runs
+`aoide viz --bars 64` and stores each line (levels and caps, 0 to 1000). A
+stored line redraws the lock view, which says it's watched again: lines that
+go undrawn for 2 s mean unlocked or screen off, and the command is stopped;
+so is a silent one once the lock view hasn't drawn for 90 s (its clock draws
+every minute). amane has no "is locked" to ask, so being drawn is the
+signal, as for eye breaks (5.15). The lines are parsed on the thread and
+anything unexpected is skipped: nothing aoide prints can reach the view as
+more than two lists of numbers.
+
 ## 5.8 Volume/brightness popup and media
 `osd.rs`: the `Osd` service polls amane's `Audio` 10×/s and
 `brightness::changes()` (a counter bumped by every shell-made change). Any

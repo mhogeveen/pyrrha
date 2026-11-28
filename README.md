@@ -62,6 +62,7 @@ error or stays empty.
 | Audio panel, volume popup, privacy dot | PipeWire + WirePlumber (`wpctl`, `pw-dump`, `pw-mon`) |
 | Clipboard history | `cliphist`, `wl-clipboard` (`wl-copy`, `wl-paste`) |
 | Screenshots | `grim`, `slurp`, and `satty` to annotate |
+| Bars on the lock screen while music plays | [aoide](https://github.com/mhogeveen/aoide) 0.8 or later, playing (`aoide viz`) |
 | Screen recording | `wf-recorder`; VA-API drivers for GPU encoding (falls back to software `libx264`) |
 | Wallpapers without full-size decodes | `ffmpeg`: makes the picker tiles and screen-sized backgrounds in `~/.cache/pyrrha/wallpapers`; without it amane decodes every wallpaper at full size, as before (much more memory) |
 | Screen sharing in the privacy dot | `xdg-desktop-portal-wlr` |

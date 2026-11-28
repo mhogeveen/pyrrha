@@ -54,7 +54,7 @@ const REQUIRED_PROGRAMS: [(&str, &str); 4] = [
 ];
 
 // programs a single feature needs
-const FEATURE_PROGRAMS: [(&str, &str); 13] = [
+const FEATURE_PROGRAMS: [(&str, &str); 14] = [
     ("wpctl", "audio panel, volume popup"),
     ("pw-dump", "privacy dot"),
     ("pw-mon", "privacy dot"),
@@ -68,6 +68,7 @@ const FEATURE_PROGRAMS: [(&str, &str); 13] = [
     ("tailscale", "vpn card"),
     ("xdg-open", "tailscale login page"),
     ("ddcutil", "brightness of an external monitor"),
+    ("aoide", "its bars on the lock screen"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]

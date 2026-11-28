@@ -815,3 +815,32 @@ are kept, so references between the two files still work.
 - **How it fits:** `src/desktop/dots.rs`; each line of dots is one `Row`,
   the lines one `Column` (about 64 × 35 rounded rectangles on this monitor,
   no Canvas). `grid` works out the count and margin. Tests: `desktop::dots::`.
+
+### 58. aoide's bars on the lock screen
+- **Status:** done (2026-11-28), seen on the locked screen: while the
+  aoide music player plays, its bars move along the bottom edge of the lock
+  screen on every monitor, behind the clock and the password box. 64 bars
+  across the width, 240 high at most, in aoide's own colors (cendre's green
+  at the bottom, through `theme.warning`, to `theme.error` at the top) with a
+  cap in `fg`: a third exception to the accent-only rule, the same one
+  `theme.rs` already makes in the theme it writes for aoide. Nothing is drawn
+  while the music is paused or without aoide; the Animations setting plays
+  no part, the bars are aoide's picture and not a transition. This
+  takes back "the lock screen" from what item 3 left out, for the bars only:
+  still no title, cover or controls there.
+- **How it fits:** `src/visualizer.rs`, the `Visualizer` service. It runs
+  `aoide viz --bars 64` (aoide 0.8 or later) and reads a line per frame,
+  `levels;peaks` as numbers 0 to 1000; aoide does the listening and the
+  movement, so nothing of its socket protocol is known here. The command
+  only runs while the lock view draws (`visualizer::watched()` on each
+  draw): it's stopped when its lines go undrawn for 2 s (unlocked, or the
+  screen off) or the lock view hasn't drawn for 90 s (unlocked with the
+  music paused), and started again by the next draw, 5 s apart at least.
+  `lock::bars` draws each bar as a `Column` of at most 12 solid rectangles
+  (see-through colors, no opacity group, no gradient, no Canvas). Tests:
+  `visualizer::`.
+- **To check on a locked screen** (with another tty logged in): the bars
+  move and stop with the music; no `aoide viz` is left after unlocking or
+  once the screen is off (`pgrep -af "aoide viz"`); `journalctl -k | grep -i
+  "gfx timeout"` stays empty; what redrawing the whole lock view 30 times a
+  second costs.
