@@ -6,6 +6,9 @@
  * or the overview on, so this opens its own `watch all-monitors` on mango's
  * socket; mango sends the whole state as one json line on every change, read
  * with src/json.rs
+ *
+ * mango only: under clotho (src/compositor.rs) nothing connects, the bar
+ * shows no symbol and the layout panel isn't offered
  */
 
 use std::env;
@@ -16,6 +19,7 @@ use std::time::Duration;
 
 use amane::Service;
 
+use crate::compositor;
 use crate::json::{self, Value};
 
 // how long to wait before trying mango's socket again
@@ -121,6 +125,14 @@ impl Service for MangoLayout {
 
     // mango sends every change, nothing to poll
     fn listen() {
+        /*
+         * clotho has one layout and no overview, and still sets mango's
+         * variable: no monitors, so the bar shows no symbol and no overview
+         */
+        if !compositor::current().has_layouts() {
+            return;
+        }
+
         // not running under mango, there's nothing to follow
         if env::var_os("MANGO_INSTANCE_SIGNATURE").is_none() {
             return;
@@ -181,6 +193,11 @@ pub fn set_layout(name: &'static str) {
 }
 
 fn send(command: &str) -> Option<UnixStream> {
+    // clotho's socket also answers mango's commands, but it has no layouts to set
+    if !compositor::current().has_layouts() {
+        return None;
+    }
+
     let path = env::var_os("MANGO_INSTANCE_SIGNATURE")?;
 
     let mut stream = UnixStream::connect(path).ok()?;

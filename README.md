@@ -7,6 +7,10 @@ audio, network, Bluetooth and VPN panels, a calendar with weather,
 wallpapers and desktop widgets, screenshots and screen recording, a session
 menu, a lock screen, and on-screen popups for volume and brightness.
 
+It also runs under clotho, a small scrolling compositor, when `CLOTHO_SOCKET` is set: monitors and keybinds then
+come from clotho's socket and logout quits it with `clotho msg action quit`.
+The layout symbol, the overview and the layout panel are mango-only.
+
 > **A personal project.** Pyrrha is my own shell, built for my machine
 > and my taste. It's shared as-is: expect hard-coded choices, breaking
 > changes without notice, and no support. Feel free to borrow from it.
@@ -41,7 +45,7 @@ settings. For how the code is organised, see `AGENTS.md` and `docs/`.
 
 | What | Why |
 | --- | --- |
-| MangoWM | The compositor. The shell reads its state with `mmsg`, and the keybind sheet reads `~/.config/mango/config.conf`. |
+| MangoWM | The compositor. The shell reads its state with `mmsg`, and the keybind sheet reads `~/.config/mango/config.conf`. Or clotho, with `clotho` on `PATH` in place of `mmsg`. |
 | amane (CLI + library) | Builds and runs the shell (`amane compile`, `amane run`, `amane ipc`). |
 | Rust toolchain (`rustup`, stable) | `amane compile` builds `src/` with cargo. The upstream amane package bundles cargo and rustc; the NixOS setup below re-wraps it to use rustup instead. |
 | Build libraries | fontconfig, freetype, expat, wayland, libxkbcommon, vulkan-loader, libpulseaudio, linux-pam (found through `pkg-config`; a C compiler too). |

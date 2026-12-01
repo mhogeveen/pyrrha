@@ -1,7 +1,8 @@
 /*
  * the keybind sheet (SUPER+/): every mango bind, read from its config each
  * time it changed (see ../keybinds.rs), in sections over a few columns, and
- * the keys every panel shares; type to narrow it down, escape closes
+ * the keys every panel shares; type to narrow it down, escape closes. under
+ * clotho (src/compositor.rs) the binds come from clotho itself
  *
  * the sheet has a fixed size like every panel; the columns are filled as
  * evenly as the sections allow, and what doesn't fit says how much is left
@@ -10,7 +11,7 @@
 use std::fs;
 use std::ops::Add;
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use amane::{
     Align::{Center, Start},
@@ -22,11 +23,19 @@ use amane::{
 use super::list;
 use super::ui::{self, TEXT_NOTE};
 use super::{KEYBINDS, panel};
+use crate::compositor::{self, Compositor};
 use crate::keybinds::{self, Bind, Section};
 use crate::theme::Theme;
 
 const INPUT: &str = "keybinds-search";
 const PLACEHOLDER: &str = "Search keybinds  ·  from mango's config.conf";
+const CLOTHO_PLACEHOLDER: &str = "Search keybinds  ·  from clotho";
+
+/*
+ * clotho answers at once; past this it's stuck and the sheet says so. the
+ * sheet asks while it draws, but only until clotho has answered once
+ */
+const CLOTHO_TIMEOUT: Duration = Duration::from_secs(1);
 const NAMESPACE: &str = "amane-keybinds";
 
 const WIDTH: f32 = 1500.0;
@@ -98,7 +107,9 @@ fn changed(text: String) {
 fn content(t: &Theme) -> Rectangle {
     let query = Sheet::read().query.clone();
 
-    let input = super::focused(TextInput::new(INPUT).placeholder(PLACEHOLDER)).on_change(changed);
+    let input =
+        super::focused(TextInput::new(INPUT).placeholder(placeholder(compositor::current())))
+            .on_change(changed);
 
     let sections = match sections() {
         Ok(sections) => sections,
@@ -143,13 +154,41 @@ fn content(t: &Theme) -> Rectangle {
     list::frame(t, Some(input), rows)
 }
 
+// the compositor's sections, then the panels' own keys
+fn sections() -> Result<Vec<Section>, String> {
+    let mut sections = match compositor::current() {
+        Compositor::Mango => mango_sections()?,
+        Compositor::Clotho => clotho_sections()?,
+    };
+
+    sections.push(Section {
+        title: String::from(IN_PANELS),
+        binds: PANEL_KEYS
+            .iter()
+            .map(|(keys, action)| Bind {
+                keys: String::from(*keys),
+                action: String::from(*action),
+            })
+            .collect(),
+    });
+
+    Ok(sections)
+}
+
+fn placeholder(compositor: Compositor) -> &'static str {
+    match compositor {
+        Compositor::Mango => PLACEHOLDER,
+        Compositor::Clotho => CLOTHO_PLACEHOLDER,
+    }
+}
+
 /*
- * mango's sections and the panels' own keys; the config is read again only
- * when it changed, since the view runs on every typed letter
+ * mango's sections; the config is read again only when it changed, since the
+ * view runs on every typed letter
  */
 static CACHE: Mutex<Option<(SystemTime, Vec<Section>)>> = Mutex::new(None);
 
-fn sections() -> Result<Vec<Section>, String> {
+fn mango_sections() -> Result<Vec<Section>, String> {
     let path = keybinds::config_path();
 
     let unreadable = |error: std::io::Error| format!("Couldn't read {}: {error}", path.display());
@@ -168,23 +207,30 @@ fn sections() -> Result<Vec<Section>, String> {
         *cache = Some((modified, keybinds::parse(&config)));
     }
 
-    let mut sections = cache
+    Ok(cache
         .as_ref()
         .map(|(_, sections)| sections.clone())
-        .unwrap_or_default();
+        .unwrap_or_default())
+}
 
-    sections.push(Section {
-        title: String::from(IN_PANELS),
-        binds: PANEL_KEYS
-            .iter()
-            .map(|(keys, action)| Bind {
-                keys: String::from(*keys),
-                action: String::from(*action),
-            })
-            .collect(),
-    });
+/*
+ * clotho's sections, asked once: its bindings are read when it starts and
+ * never change while it runs, and the view runs on every typed letter
+ */
+static CLOTHO_CACHE: Mutex<Option<Vec<Section>>> = Mutex::new(None);
 
-    Ok(sections)
+fn clotho_sections() -> Result<Vec<Section>, String> {
+    let mut cache = CLOTHO_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+
+    if cache.is_none() {
+        let sections = compositor::clotho_bindings(CLOTHO_TIMEOUT)
+            .and_then(|line| keybinds::parse_clotho(&line))
+            .ok_or_else(|| String::from("Couldn't get the keybinds from clotho"))?;
+
+        *cache = Some(sections);
+    }
+
+    Ok(cache.clone().unwrap_or_default())
 }
 
 // the binds that match, in their sections; sections with none left go
@@ -371,6 +417,18 @@ mod tests {
 
     fn heights(columns: &[Vec<Line>]) -> Vec<usize> {
         columns.iter().map(Vec::len).collect()
+    }
+
+    #[test]
+    fn the_search_box_names_where_the_binds_come_from() {
+        assert_eq!(
+            placeholder(Compositor::Mango),
+            "Search keybinds  ·  from mango's config.conf"
+        );
+        assert_eq!(
+            placeholder(Compositor::Clotho),
+            "Search keybinds  ·  from clotho"
+        );
     }
 
     #[test]

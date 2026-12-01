@@ -19,6 +19,7 @@ mod calendar;
 mod clipboard_preview;
 mod clock;
 mod command;
+mod compositor;
 mod covers;
 mod desktop;
 mod doctor;

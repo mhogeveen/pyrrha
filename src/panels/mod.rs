@@ -18,6 +18,7 @@ use amane::{
 };
 
 use crate::animations::{self, Animations};
+use crate::compositor::{self, Compositor};
 use crate::theme::{Theme, theme};
 
 pub mod audio;
@@ -193,10 +194,20 @@ pub fn launchable() -> impl Iterator<Item = &'static PanelDef> {
     REGISTRY
         .iter()
         .filter(|panel| panel.name != LAUNCHER && panel.name != SCREENSHOT)
+        .filter(|panel| offered(panel, compositor::current()))
 }
 
 fn find(name: &str) -> Option<&'static PanelDef> {
     REGISTRY.iter().find(|panel| panel.name == name)
+}
+
+/*
+ * whether a panel can be opened under this compositor: the layout picker only
+ * where there are layouts to pick (mango). an unoffered panel is unknown to
+ * open, so `panel toggle layout` under clotho just answers that
+ */
+fn offered(panel: &PanelDef, compositor: Compositor) -> bool {
+    panel.name != LAYOUT || compositor.has_layouts()
 }
 
 fn conflicts(a: &PanelDef, b: &PanelDef) -> bool {
@@ -377,7 +388,9 @@ impl OpenPanel {
  */
 impl Panels {
     pub fn open(name: &str) -> Result<(), String> {
-        let def = find(name).ok_or_else(|| unknown(name))?;
+        let def = find(name)
+            .filter(|def| offered(def, compositor::current()))
+            .ok_or_else(|| unknown(name))?;
         let output = focused_output();
         let fade = Animations::read().enabled();
 
@@ -549,7 +562,11 @@ fn run_close_hooks(closed: &[&'static PanelDef]) {
 }
 
 fn unknown(name: &str) -> String {
-    let known: Vec<&str> = REGISTRY.iter().map(|panel| panel.name).collect();
+    let known: Vec<&str> = REGISTRY
+        .iter()
+        .filter(|panel| offered(panel, compositor::current()))
+        .map(|panel| panel.name)
+        .collect();
 
     format!("unknown panel '{name}', known panels: {}", known.join(", "))
 }
@@ -811,5 +828,15 @@ mod tests {
 
         assert_eq!(panels.quiet_at(), None);
         assert_eq!(panels.wait_for_quiet(Instant::now()), Duration::ZERO);
+    }
+
+    #[test]
+    fn the_layout_picker_is_offered_under_mango_only() {
+        let layout = find(LAYOUT).expect("the layout panel");
+        let keybinds = find(KEYBINDS).expect("the keybind sheet");
+
+        assert!(offered(layout, Compositor::Mango));
+        assert!(!offered(layout, Compositor::Clotho));
+        assert!(offered(keybinds, Compositor::Clotho));
     }
 }

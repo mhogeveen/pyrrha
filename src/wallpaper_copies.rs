@@ -37,7 +37,11 @@ use std::time::{Duration, UNIX_EPOCH};
 use amane::Service;
 
 use crate::command::{self, Failure};
-use crate::json::{self, Value};
+use crate::compositor;
+// the tests parse their own monitor lists
+#[cfg(test)]
+use crate::json;
+use crate::json::Value;
 use crate::panels::wallpaper::THUMBNAIL;
 use crate::settings::settings;
 use crate::state;
@@ -63,7 +67,7 @@ const PNG_SIZE_AT: usize = 16;
 const JPEG: &[u8] = &[0xFF, 0xD8];
 const JPEG_MARKER: u8 = 0xFF;
 
-// mango answers at once; a stuck mmsg shouldn't hold up the first frame
+// mango (or clotho) answers at once; a stuck mmsg shouldn't hold up the first frame
 const MMSG_TIMEOUT: Duration = Duration::from_secs(2);
 
 // `ffmpeg -version`, to know whether there's an ffmpeg at all
@@ -454,15 +458,11 @@ fn resizer_present() -> bool {
     .is_some()
 }
 
-// every monitor's physical size, by name; empty when mango doesn't answer
+// every monitor's physical size, by name; empty when mango (or clotho) doesn't answer
 fn monitor_sizes() -> HashMap<String, Size> {
-    command::read(
-        Command::new("mmsg").args(["get", "all-monitors"]),
-        MMSG_TIMEOUT,
-    )
-    .and_then(|answer| json::parse(&answer))
-    .map(|monitors| physical_sizes(&monitors))
-    .unwrap_or_default()
+    compositor::monitors(MMSG_TIMEOUT)
+        .map(|monitors| physical_sizes(&monitors))
+        .unwrap_or_default()
 }
 
 // mango gives the size in logical pixels and the scale; the copy wants the pixels on the glass

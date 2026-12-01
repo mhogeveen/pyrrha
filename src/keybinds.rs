@@ -8,10 +8,15 @@
  * binds never fold, their commands are too different to read as one
  *
  * keys the keyboard here doesn't have (XF86 media keys) are left out
+ *
+ * under clotho (src/compositor.rs) the binds come from its socket instead
+ * (`get bindings`, parse_clotho), in sections of its own, worded and folded
+ * the same way
  */
 
 use std::path::PathBuf;
 
+use crate::json::{self, Value};
 use crate::settings;
 
 // a line of the sheet: the keys to press and what they do
@@ -471,6 +476,138 @@ fn keys(modifiers: &[&str], key: &str) -> String {
     format!("{}+{key}", modifiers.join("+"))
 }
 
+// clotho's sections in the sheet's order; its binds have no comments to name them
+const CLOTHO_SECTIONS: [&str; 5] = ["windows", "workspaces", "programs", "session", UNTITLED];
+
+/*
+ * clotho's `get bindings` line as the sheet's sections:
+ *
+ *   [{"keys":"mod+shift+1","modifier":"super","action":"move_to_workspace","arg":1}, ...]
+ *
+ * "mod" in the keys is whatever "modifier" says. clotho lists every workspace
+ * bind next to its move, so the binds are put in order by what they do first
+ * (keeping clotho's order among the same kind), which lets 1 to 9 fold into one
+ * line. None when it isn't such a list
+ */
+pub fn parse_clotho(line: &str) -> Option<Vec<Section>> {
+    let Value::List(entries) = json::parse(line)? else {
+        return None;
+    };
+
+    let mut placed: Vec<((usize, usize), Raw)> = entries
+        .iter()
+        .filter_map(|entry| {
+            let action = entry.get("action").text();
+
+            let (modifiers, key) =
+                clotho_keys(entry.get("keys").text(), entry.get("modifier").text())?;
+
+            let (section, place, kind) = clotho_place(action);
+
+            let raw = Raw {
+                modifiers,
+                key,
+                dispatcher: String::from(kind.unwrap_or(action)),
+                action: describe_clotho(action, entry.get("arg")),
+            };
+
+            Some(((section, place), raw))
+        })
+        .collect();
+
+    // a stable sort, so binds of one kind keep clotho's order
+    placed.sort_by_key(|(place, _)| *place);
+
+    let mut sections: Vec<Vec<Raw>> = CLOTHO_SECTIONS.iter().map(|_| Vec::new()).collect();
+
+    for ((section, _), raw) in placed {
+        sections[section].push(raw);
+    }
+
+    Some(
+        CLOTHO_SECTIONS
+            .iter()
+            .zip(sections)
+            .map(|(title, raws)| Section {
+                title: String::from(*title),
+                binds: fold(&raws),
+            })
+            .filter(|section| !section.binds.is_empty())
+            .collect(),
+    )
+}
+
+/*
+ * "mod+shift+1" with mod meaning super: the modifiers and key the way mango's
+ * binds show them; None for keys this keyboard doesn't have, like mango's
+ */
+fn clotho_keys(keys: &str, modifier: &str) -> Option<(Vec<&'static str>, String)> {
+    let (modifiers, key) = keys.rsplit_once('+').unwrap_or(("", keys));
+
+    if key.is_empty() || key.starts_with("XF86") {
+        return None;
+    }
+
+    let resolved: Vec<&str> = modifiers
+        .split('+')
+        .map(|name| if name == "mod" { modifier } else { name })
+        .collect();
+
+    Some((modifier_names(&resolved.join("+")), key_name(key)))
+}
+
+/*
+ * a clotho action's section in CLOTHO_SECTIONS, its place there, and the kind
+ * that folds (focus left and right are one kind); None folds by the action's
+ * own name
+ */
+fn clotho_place(action: &str) -> (usize, usize, Option<&'static str>) {
+    match action {
+        "focus_left" | "focus_right" => (0, 0, Some("focus")),
+        "move_column_left" | "move_column_right" => (0, 1, Some("move_column")),
+        "cycle_width" => (0, 2, None),
+        "close_window" => (0, 3, None),
+        "workspace" => (1, 0, None),
+        "move_to_workspace" => (1, 1, None),
+        "spawn_terminal" => (2, 0, None),
+        // spawn binds never fold (folds_with), like mango's
+        "spawn" => (2, 1, None),
+        "quit" => (3, 0, None),
+        _ => (4, 0, None),
+    }
+}
+
+// a clotho action in the words mango's binds use; a spawned command as describe_command words it
+fn describe_clotho(action: &str, argument: &Value) -> String {
+    let number = argument.number().map(|number| number.to_string());
+
+    let fixed = match action {
+        "close_window" => "close window",
+        "focus_left" => "focus left",
+        "focus_right" => "focus right",
+        "move_column_left" => "move window left",
+        "move_column_right" => "move window right",
+        "cycle_width" => "cycle window width",
+        "spawn_terminal" => "open a terminal",
+        "quit" => "quit clotho",
+        _ => "",
+    };
+
+    if !fixed.is_empty() {
+        return String::from(fixed);
+    }
+
+    let argument = number.unwrap_or_else(|| String::from(argument.text()));
+
+    match action {
+        "workspace" => format!("workspace {argument}"),
+        "move_to_workspace" => format!("window to workspace {argument}"),
+        "spawn" => describe_command(&argument),
+        _ if argument.is_empty() => action.replace('_', " "),
+        _ => format!("{} {argument}", action.replace('_', " ")),
+    }
+}
+
 /*
  * whether every word of the search is somewhere in the bind's keys, its
  * action or its section's title, ignoring case
@@ -625,5 +762,68 @@ bind=SUPER,t,spawn,foot
         assert!(matches("MEDIA", "volume and media", &volume));
         assert!(!matches("volume down", "volume and media", &volume));
         assert!(matches("", "anything", &volume));
+    }
+
+    // clotho's defaults with super as mod, workspaces cut to three, and two binds of a config
+    const CLOTHO_BINDINGS: &str = r#"[{"keys":"mod+Return","modifier":"super","action":"spawn_terminal","arg":null},{"keys":"mod+q","modifier":"super","action":"close_window","arg":null},{"keys":"mod+h","modifier":"super","action":"focus_left","arg":null},{"keys":"mod+l","modifier":"super","action":"focus_right","arg":null},{"keys":"mod+shift+h","modifier":"super","action":"move_column_left","arg":null},{"keys":"mod+shift+l","modifier":"super","action":"move_column_right","arg":null},{"keys":"mod+r","modifier":"super","action":"cycle_width","arg":null},{"keys":"mod+shift+e","modifier":"super","action":"quit","arg":null},{"keys":"mod+1","modifier":"super","action":"workspace","arg":1},{"keys":"mod+shift+1","modifier":"super","action":"move_to_workspace","arg":1},{"keys":"mod+2","modifier":"super","action":"workspace","arg":2},{"keys":"mod+shift+2","modifier":"super","action":"move_to_workspace","arg":2},{"keys":"mod+3","modifier":"super","action":"workspace","arg":3},{"keys":"mod+shift+3","modifier":"super","action":"move_to_workspace","arg":3},{"keys":"mod+b","modifier":"super","action":"spawn","arg":"librewolf"},{"keys":"ctrl+alt+slash","modifier":"super","action":"spawn","arg":"amane ipc call panel toggle keybinds"}]"#;
+
+    #[test]
+    fn clothos_binds_read_like_mangos() {
+        let sections = parse_clotho(CLOTHO_BINDINGS).expect("a bindings list");
+
+        let titles: Vec<&str> = sections
+            .iter()
+            .map(|section| section.title.as_str())
+            .collect();
+
+        assert_eq!(titles, ["windows", "workspaces", "programs", "session"]);
+
+        assert_eq!(
+            sections[0].binds,
+            vec![
+                bind("Super+H L", "focus left/right"),
+                bind("Super+Shift+H L", "move window left/right"),
+                bind("Super+R", "cycle window width"),
+                bind("Super+Q", "close window"),
+            ]
+        );
+        assert_eq!(
+            sections[1].binds,
+            vec![
+                bind("Super+1–3", "workspace 1–3"),
+                bind("Super+Shift+1–3", "window to workspace 1–3"),
+            ]
+        );
+        assert_eq!(
+            sections[2].binds,
+            vec![
+                bind("Super+Enter", "open a terminal"),
+                bind("Super+B", "run librewolf"),
+                bind("Ctrl+Alt+/", "this keybind sheet"),
+            ]
+        );
+        assert_eq!(
+            sections[3].binds,
+            vec![bind("Super+Shift+E", "quit clotho")]
+        );
+    }
+
+    #[test]
+    fn clothos_mod_is_whatever_it_says() {
+        let line = r#"[{"keys":"mod+h","modifier":"alt","action":"focus_left","arg":null},{"keys":"mod+XF86AudioMute","modifier":"alt","action":"spawn","arg":"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"},{"keys":"F1","modifier":"alt","action":"new_thing","arg":"x"}]"#;
+
+        let sections = parse_clotho(line).expect("a bindings list");
+
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0].binds, vec![bind("Alt+H", "focus left")]);
+        assert_eq!(sections[1].title, UNTITLED);
+        assert_eq!(sections[1].binds, vec![bind("F1", "new thing x")]);
+    }
+
+    #[test]
+    fn anything_but_a_list_is_not_clothos_binds() {
+        assert!(parse_clotho(r#"{"error":"unknown command"}"#).is_none());
+        assert!(parse_clotho("").is_none());
+        assert_eq!(parse_clotho("[]"), Some(Vec::new()));
     }
 }

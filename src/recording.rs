@@ -26,12 +26,15 @@ use amane::{
     Urgency, Widget, Zone,
 };
 
-use crate::json::{self, Value};
+// the tests parse their own monitor lists
+#[cfg(test)]
+use crate::json;
+use crate::json::Value;
 use crate::panels::{Panels, SCREENSHOT};
 use crate::screenshot::{self, Area};
 use crate::settings::settings;
 use crate::theme::theme;
-use crate::{clock, command, notifications, state};
+use crate::{clock, compositor, notifications, state};
 
 // /proc/<pid>/comm keeps this much of a program's name
 const PROCESS_NAME_BYTES: usize = 15;
@@ -51,7 +54,7 @@ const START_GRACE: Duration = Duration::from_secs(1);
 // how often the time in the bar moves on and a finished recorder is noticed
 const TICK: Duration = Duration::from_secs(1);
 
-// mmsg answers at once; past this mango is stuck and the recording takes every monitor
+// mmsg (or clotho) answers at once; past this mango is stuck and the recording takes every monitor
 const MMSG_TIMEOUT: Duration = Duration::from_secs(3);
 
 // in the runtime folder: the running recording, and what wf-recorder printed
@@ -259,12 +262,10 @@ fn begin(area: Area) -> Result<(), String> {
 
 // where on which monitor slurp's region is; None when mango doesn't say, then nothing is framed
 fn region_frame(geometry: &str) -> Option<Frame> {
-    let answer = command::read(
-        Command::new("mmsg").args(["get", "all-monitors"]),
-        MMSG_TIMEOUT,
-    )?;
-
-    locate(&json::parse(&answer)?, parse_geometry(geometry)?)
+    locate(
+        &compositor::monitors(MMSG_TIMEOUT)?,
+        parse_geometry(geometry)?,
+    )
 }
 
 // slurp's "x,y wxh"
@@ -397,12 +398,7 @@ fn spawn(
 
 // the monitor mango has focus on; None when mango doesn't say
 fn focused_monitor() -> Option<String> {
-    let answer = command::read(
-        Command::new("mmsg").args(["get", "all-monitors"]),
-        MMSG_TIMEOUT,
-    )?;
-
-    focused_in(&json::parse(&answer)?)
+    focused_in(&compositor::monitors(MMSG_TIMEOUT)?)
 }
 
 fn focused_in(monitors: &Value) -> Option<String> {

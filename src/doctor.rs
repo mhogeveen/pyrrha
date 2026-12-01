@@ -21,6 +21,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::command;
+use crate::compositor::{self, Compositor};
 use crate::settings::{RenderNode, settings};
 use crate::user_unit::{self, State};
 
@@ -52,6 +53,22 @@ const REQUIRED_PROGRAMS: [(&str, &str); 4] = [
     ("df", "disk use in the system panel"),
     ("ip", "vpn detection"),
 ];
+
+/*
+ * under clotho (src/compositor.rs) its own program takes mmsg's place: the
+ * shell reads clotho's state from its socket, and logs out with `clotho msg`
+ */
+const CLOTHO_PROGRAM: (&str, &str) = ("clotho", "quitting on logout (clotho)");
+
+fn required_programs(compositor: Compositor) -> Vec<(&'static str, &'static str)> {
+    REQUIRED_PROGRAMS
+        .into_iter()
+        .map(|entry| match (compositor, entry.0) {
+            (Compositor::Clotho, "mmsg") => CLOTHO_PROGRAM,
+            _ => entry,
+        })
+        .collect()
+}
 
 // programs a single feature needs
 const FEATURE_PROGRAMS: [(&str, &str); 14] = [
@@ -117,7 +134,7 @@ fn checks() -> Vec<Finding> {
 
     let mut findings = Vec::new();
 
-    for (program, feature) in REQUIRED_PROGRAMS {
+    for (program, feature) in required_programs(compositor::current()) {
         findings.push(program_finding(
             program,
             true,
@@ -645,6 +662,25 @@ mod tests {
 
         assert!(!healthy);
         assert!(text.ends_with("1 missing (1 required)\n"));
+    }
+
+    #[test]
+    fn the_compositors_own_program_is_required() {
+        let names = |compositor| -> Vec<&str> {
+            required_programs(compositor)
+                .into_iter()
+                .map(|(program, _)| program)
+                .collect()
+        };
+
+        assert_eq!(
+            required_programs(Compositor::Mango),
+            REQUIRED_PROGRAMS.to_vec()
+        );
+        assert_eq!(
+            names(Compositor::Clotho),
+            ["clotho", "systemctl", "df", "ip"]
+        );
     }
 
     #[test]

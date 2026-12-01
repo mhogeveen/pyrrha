@@ -11,16 +11,17 @@ use std::time::Duration;
 
 use amane::{Bus, Lock, Urgency, spawn};
 
+use crate::compositor;
 use crate::notifications;
 use crate::panels::Panels;
 
 /*
- * asks mango to quit before the session ends: a quitting mango stops
- * graphical-session.target, so the session's systemd units (foot server,
- * hypridle, wlsunset) stop cleanly; killed by logind it can't, and a quick
- * re-login then finds them failed or tied to the old compositor
+ * logout asks mango (or clotho; the command is in src/compositor.rs) to quit
+ * before the session ends: a quitting mango stops graphical-session.target,
+ * so the session's systemd units (foot server, hypridle, wlsunset) stop
+ * cleanly; killed by logind it can't, and a quick re-login then finds them
+ * failed or tied to the old compositor
  */
-const QUIT_COMPOSITOR: &str = "mmsg dispatch quit";
 
 // seconds mango gets for that cleanup before logind ends the rest of the session
 const QUIT_GRACE_SECONDS: u32 = 1;
@@ -127,7 +128,8 @@ fn logout() {
      * after the shell dies along with mango
      */
     spawn(&format!(
-        "{QUIT_COMPOSITOR}; sleep {QUIT_GRACE_SECONDS}; {LOGOUT} {id}"
+        "{}; sleep {QUIT_GRACE_SECONDS}; {LOGOUT} {id}",
+        compositor::current().quit_command()
     ));
 }
 
